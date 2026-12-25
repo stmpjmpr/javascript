@@ -386,9 +386,10 @@ describe('EventEngine', () => {
     });
 
     it('should replace the long-poll with a new one from the same cursor', async () => {
+      const timetokenBefore = pubnub.subscriptionTimetoken!;
       pubnub.reconnect();
       // Entities created now use it to skip messages published before they were created.
-      expect(pubnub.subscriptionTimetoken).to.not.equal(undefined);
+      expect(pubnub.subscriptionTimetoken! >= timetokenBefore).to.equal(true);
       await wait(300);
 
       expect(polls[2]).to.deep.equal({ tt: cursor.timetoken, tr: `${cursor.region}` });
@@ -397,9 +398,10 @@ describe('EventEngine', () => {
     });
 
     it('should start the new long-poll from the provided cursor', async () => {
+      const timetokenBefore = pubnub.subscriptionTimetoken!;
       pubnub.reconnect({ timetoken: '16900000000000000', region: 3 });
       // Entities created now use it to skip messages published before they were created.
-      expect(pubnub.subscriptionTimetoken).to.not.equal(undefined);
+      expect(pubnub.subscriptionTimetoken! >= timetokenBefore).to.equal(true);
       await wait(300);
 
       expect(polls[2]).to.deep.equal({ tt: '16900000000000000', tr: '3' });
