@@ -397,12 +397,12 @@ export class NodeTransport implements Transport {
 
       this.logger.debug('NodeTransport', 'Releasing idle connections.');
 
+      this.renewConnections();
+
       // Detach first, so a later request lazily creates a new dispatcher, then close gracefully.
-      const dispatchers = [this.keepAliveAgent, this.sequentialAgent, this.proxyAgent];
-      this.keepAliveAgent = undefined;
+      const { sequentialAgent } = this;
       this.sequentialAgent = undefined;
-      this.proxyAgent = undefined;
-      for (const dispatcher of dispatchers) if (dispatcher) void dispatcher.close().catch(() => {});
+      if (sequentialAgent) void sequentialAgent.close().catch(() => {});
     }, 0);
     // Don't keep the event loop alive only to release connections.
     this.releaseTimer.unref?.();
