@@ -237,6 +237,15 @@ export class PubNubCore<
   protected onAuthenticationChange?: (auth?: string) => void;
 
   /**
+   * Makes the next requests use new connections.
+   *
+   * Set only by platforms whose transport controls its connections.
+   *
+   * @internal
+   */
+  protected onConnectionsRenew?: () => void;
+
+  /**
    * REST API endpoints access tokens manager.
    *
    * @internal
@@ -617,6 +626,9 @@ export class PubNubCore<
               }));
 
               this.presenceDisconnect(parameters);
+            },
+            renewConnections: () => {
+              if (this.onConnectionsRenew) this.onConnectionsRenew();
             },
             presenceState: this.presenceState,
             config: this._configuration,

@@ -1,3 +1,4 @@
+import { expect } from 'chai';
 import nock from 'nock';
 
 import StatusCategory from '../../src/core/constants/categories';
@@ -338,6 +339,69 @@ describe('EventEngine', () => {
     // Clean up
     pubnub.unsubscribe({ channels: ['ch1', 'ch2'] });
     await forState('UNSUBSCRIBED', 1000);
+  });
+
+  describe('reconnect while receiving', () => {
+    const cursor = { timetoken: '17000000000000000', region: 7 };
+    let polls: { tt: string | null; tr: string | null }[];
+    let receivedMessages: unknown[];
+
+    /** Mock one subscribe response. The first is the handshake, the others are long-polls, in the order of requests. */
+    const mockSubscribe = (delay: number, timetoken: string, message?: string) =>
+      utils
+        .createNock()
+        .get('/v2/subscribe/demo/test/0')
+        .query(true)
+        .delay(delay)
+        .reply(200, (uri) => {
+          const query = new URL(uri, 'https://ps.pndsn.com').searchParams;
+          polls.push({ tt: query.get('tt'), tr: query.get('tr') });
+          const m = message ? [{ a: '3', f: 0, p: { t: timetoken, r: 7 }, k: 'demo', c: 'test', d: message }] : [];
+          return { t: { t: timetoken, r: cursor.region }, m };
+        });
+
+    const wait = (delay: number) => new Promise((resolve) => setTimeout(resolve, delay));
+
+    beforeEach(async () => {
+      polls = [];
+      receivedMessages = [];
+      utils.createNock().get('/v2/presence/sub-key/demo/channel/test/heartbeat').query(true).times(2).reply(200, {});
+
+      pubnub.addListener({
+        status: (statusEvent) => receivedStatuses.push(statusEvent),
+        message: ({ message }) => receivedMessages.push(message),
+      });
+
+      mockSubscribe(0, cursor.timetoken);
+      mockSubscribe(150, '17000000000000001', 'from the replaced long-poll');
+      mockSubscribe(0, '17000000000000002', 'from the new long-poll');
+      mockSubscribe(1000, '17000000000000003');
+
+      pubnub.subscribe({ channels: ['test'] });
+      await forState('RECEIVING', 1000);
+      // Let the long-poll request leave the client.
+      await wait(20);
+      expect(polls).to.have.lengthOf(2);
+      receivedStatuses = [];
+    });
+
+    it('should replace the long-poll with a new one from the same cursor', async () => {
+      pubnub.reconnect();
+      await wait(300);
+
+      expect(polls[2]).to.deep.equal({ tt: cursor.timetoken, tr: `${cursor.region}` });
+      expect(receivedMessages).to.deep.equal(['from the new long-poll']);
+      expect(receivedStatuses).to.deep.equal([]);
+    });
+
+    it('should start the new long-poll from the provided cursor', async () => {
+      pubnub.reconnect({ timetoken: '16900000000000000', region: 3 });
+      await wait(300);
+
+      expect(polls[2]).to.deep.equal({ tt: '16900000000000000', tr: '3' });
+      expect(receivedMessages).to.deep.equal(['from the new long-poll']);
+      expect(receivedStatuses).to.deep.equal([]);
+    });
   });
 
   // TODO: retry with configuration
